@@ -10,9 +10,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
 }));
 
-vi.mock("@/lib/supabase/client", () => ({
-  createClient: vi.fn(),
-}));
+vi.mock("@/lib/neon/client", () => ({ authClient: { signOut: vi.fn() } }));
 
 describe("RailShell", () => {
   beforeEach(() => {

@@ -1,18 +1,14 @@
-import { requireUser } from "@/lib/supabase/auth";
+import { requireUser } from "@/lib/neon/require-user";
+import { sql } from "@/lib/neon/db";
 import { ProfileForm } from "@/components/profile-form";
 
 export default async function ProfilePage() {
-  const { supabase, user } = await requireUser();
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
+  const { user } = await requireUser();
+  const [profile] = await sql`select * from profiles where id = ${user.id} limit 1`;
 
   return (
     <ProfileForm
-      initialProfile={profile}
-      userId={user.id}
+      initialProfile={(profile as import("@/types/database").Profile | undefined) ?? null}
       userEmail={user.email || ""}
     />
   );

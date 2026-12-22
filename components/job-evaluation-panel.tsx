@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { dataRequest } from "@/lib/neon/client-data";
 import { Evaluation, Job } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { EvaluationCard } from "@/components/evaluation-card";
@@ -28,7 +28,6 @@ export default function JobEvaluationPanel({
   initialEvaluations: Evaluation[];
   hasProfileResume: boolean;
 }) {
-  const supabase = createClient();
   const router = useRouter();
 
   const [evaluations, setEvaluations] = useState(initialEvaluations);
@@ -63,24 +62,11 @@ export default function JobEvaluationPanel({
   // the profile resume clears any tailored one so the route falls back to it.
   const saveResumeChoice = async () => {
     if (savesAsProfileResume) {
-      const { error } = await supabase.from("profiles").upsert(
-        {
-          id: userId,
-          resume: resumeText,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "id" },
-      );
-      if (error) throw error;
+      await dataRequest({ action: "profile.save", data: { resume: resumeText } });
     }
     const tailoredResume =
       usesPastedResume && !savesAsProfileResume ? resumeText : null;
-    const { error } = await supabase
-      .from("jobs")
-      .update({ tailored_resume: tailoredResume })
-      .eq("id", job.id)
-      .eq("user_id", userId);
-    if (error) throw error;
+    await dataRequest({ action: "job.saveResume", id: job.id, data: { tailored_resume: tailoredResume } });
   };
 
   const handleEvaluate = async () => {

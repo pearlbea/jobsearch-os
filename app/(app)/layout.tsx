@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/supabase/auth";
+import { requireUser } from "@/lib/neon/require-user";
 import { RailShell } from "@/components/rail-shell";
 
 export default async function AppLayout({

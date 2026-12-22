@@ -1,13 +1,13 @@
 import BackToTrackerLink from "@/components/back-to-tracker-link";
 import NewJobForm from "@/components/new-job-form";
-import { requireUser } from "@/lib/supabase/auth";
+import { requireUser } from "@/lib/neon/require-user";
 
 export default async function NewJobPage() {
-  const { user } = await requireUser();
+  await requireUser();
   return (
     <>
       <BackToTrackerLink />
-      <NewJobForm userId={user.id} />
+      <NewJobForm />
     </>
   );
 }

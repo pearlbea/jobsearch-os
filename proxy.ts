@@ -1,9 +1,9 @@
-import { type NextRequest } from "next/server";
-import { updateSession } from "@/lib/supabase/middleware";
+import { auth } from "@/lib/neon/auth";
 
-export async function proxy(request: NextRequest) {
-  return await updateSession(request);
-}
+export const proxy = auth.middleware({
+  loginUrl: "/login",
+  publicRoutes: ["/", "/login"],
+});
 
 export const config = {
   matcher: [

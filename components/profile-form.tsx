@@ -2,23 +2,20 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { dataRequest } from "@/lib/neon/client-data";
 import { Profile } from "@/types/database";
 import { Button } from "@/components/ui/button";
 
 interface ProfileFormProps {
   initialProfile: Profile | null;
-  userId: string;
   userEmail: string;
 }
 
 export function ProfileForm({
   initialProfile,
-  userId,
   userEmail,
 }: ProfileFormProps) {
   const router = useRouter();
-  const supabase = createClient();
 
   const [fullName, setFullName] = useState(initialProfile?.full_name || "");
   const [resumeText, setResumeText] = useState(initialProfile?.resume || "");
@@ -40,19 +37,11 @@ export function ProfileForm({
     setMessage(null);
 
     try {
-      const payload = {
-        id: userId,
+      await dataRequest({ action: "profile.save", data: {
         full_name: fullName,
         email: userEmail,
         resume: resumeText,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error } = await supabase
-        .from("profiles")
-        .upsert(payload, { onConflict: "id" });
-
-      if (error) throw error;
+      } });
 
       if (isFirstSave) {
         router.push("/tracker");

@@ -1,24 +1,18 @@
 import JobInteractions from "@/components/job-interactions";
-import { requireUser } from "@/lib/supabase/auth";
-import { jobQuery, unwrapJob } from "@/lib/supabase/load-job";
+import { requireUser } from "@/lib/neon/require-user";
+import { sql } from "@/lib/neon/db";
+import { loadJob, unwrapJob } from "@/lib/neon/load-job";
 
 export default async function JobConversationsPage(
   props: PageProps<"/tracker/[job_id]/conversations">,
 ) {
   const { job_id } = await props.params;
-  const { supabase, user } = await requireUser();
-  const [jobResult, { data: interactions, error: interactionsError }] =
-    await Promise.all([
-      jobQuery(supabase, user.id, job_id),
-      supabase
-        .from("interactions")
-        .select("*")
-        .eq("job_id", job_id)
-        .eq("user_id", user.id)
-        .order("occurred_at", { ascending: false, nullsFirst: true }),
-    ]);
+  const { user } = await requireUser();
+  const [jobResult, interactions] = await Promise.all([
+    loadJob(user.id, job_id),
+    sql`select * from interactions where job_id = ${job_id} and user_id = ${user.id} order by occurred_at desc nulls first`,
+  ]);
   const job = unwrapJob(jobResult);
-  if (interactionsError) throw interactionsError;
   return (
     <>
       <div className="max-w-3xl mx-auto">
@@ -32,9 +26,8 @@ export default async function JobConversationsPage(
       </div>
       <JobInteractions
         jobId={job.id}
-        userId={user.id}
         jobStatus={job.status}
-        initialInteractions={interactions ?? []}
+        initialInteractions={interactions as import("@/types/database").Interaction[]}
       />
     </>
   );

@@ -1,164 +1,63 @@
-import { describe, it, expect, beforeEach, vi, type Mock } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { ProfileForm } from "./profile-form";
-import { createClient } from "@/lib/supabase/client";
-import { createMockSupabaseClient, type MockSupabaseClient } from "@/test/supabase-mock";
+import { dataRequest } from "@/lib/neon/client-data";
 
-// Mock Next.js router
 const mockRefresh = vi.fn();
 const mockPush = vi.fn();
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    refresh: mockRefresh,
-    push: mockPush,
-  }),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh, push: mockPush }) }));
+vi.mock("@/lib/neon/client-data", () => ({ dataRequest: vi.fn() }));
 
-// Mock Supabase client
-vi.mock("@/lib/supabase/client", () => ({
-  createClient: vi.fn(),
-}));
+const profile = {
+  id: "user-123", full_name: "Pearl Latteier", email: "test@example.com",
+  resume: "Experienced software leader with background in internal tools.",
+  created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-01T00:00:00Z",
+};
 
-describe("ProfileForm Component", () => {
-  let mockSupabase: MockSupabaseClient;
-
-  const defaultProps = {
-    userId: "user-123",
-    userEmail: "test@example.com",
-    initialProfile: {
-      id: "user-123",
-      full_name: "Pearl Latteier",
-      email: "test@example.com",
-      resume: "Experienced software leader with background in internal tools.",
-      created_at: "2026-08-01T00:00:00Z",
-      updated_at: "2026-08-01T00:00:00Z",
-    },
-  };
-
+describe("ProfileForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-
-    mockSupabase = createMockSupabaseClient();
-
-    (createClient as Mock).mockReturnValue(mockSupabase);
+    vi.mocked(dataRequest).mockResolvedValue(profile);
   });
 
-  it("renders with initial profile data", () => {
-    render(<ProfileForm {...defaultProps} />);
-
-    expect(screen.getByDisplayValue("Pearl Latteier")).toBeInTheDocument();
-    expect(
-      screen.getByDisplayValue(/Experienced software leader/i),
-    ).toBeInTheDocument();
-
-  });
-
-  it("submits the form successfully and updates Supabase", async () => {
+  it("renders profile fields and saves them through the Neon API", async () => {
     const user = userEvent.setup();
-    render(<ProfileForm {...defaultProps} />);
-
-    const nameInput = screen.getByDisplayValue("Pearl Latteier");
-    await user.clear(nameInput);
-    await user.type(nameInput, "Pearl L.");
-
-    const submitButton = screen.getByRole("button", { name: /Save Profile/i });
-    await user.click(submitButton);
-
-    await waitFor(() => {
-      expect(mockSupabase.from).toHaveBeenCalledWith("profiles");
-      expect(mockSupabase.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: "user-123",
-          full_name: "Pearl L.",
-          email: "test@example.com",
-        }),
-        { onConflict: "id" },
-      );
-      expect(
-        screen.getByText("Profile updated successfully!"),
-      ).toBeInTheDocument();
-      expect(mockRefresh).toHaveBeenCalledTimes(1);
-      expect(mockPush).not.toHaveBeenCalled();
-    });
+    render(<ProfileForm initialProfile={profile} userEmail="test@example.com" />);
+    const name = screen.getByDisplayValue("Pearl Latteier");
+    await user.clear(name);
+    await user.type(name, "Pearl L.");
+    await user.click(screen.getByRole("button", { name: /Save Profile/i }));
+    await waitFor(() => expect(dataRequest).toHaveBeenCalledWith({ action: "profile.save", data: {
+      full_name: "Pearl L.", email: "test@example.com", resume: profile.resume,
+    } }));
+    expect(screen.getByText("Profile updated successfully!")).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalled();
   });
 
-  it("goes to the tracker after completing a profile with no resume yet", async () => {
-    // A profile row is auto-created on email confirmation, so by the time
-    // someone reaches this form a row already exists — it just has no
-    // resume yet, which is the real signal for "hasn't completed setup".
+  it("routes first-time profile saves to the tracker", async () => {
     const user = userEvent.setup();
-    render(
-      <ProfileForm
-        {...defaultProps}
-        initialProfile={{
-          id: "user-123",
-          full_name: null,
-          email: "test@example.com",
-          resume: null,
-          created_at: "2026-08-01T00:00:00Z",
-          updated_at: "2026-08-01T00:00:00Z",
-        }}
-      />,
-    );
-
-    const nameInput = screen.getByPlaceholderText(/e\.g\. Jane Doe/i);
-    await user.type(nameInput, "Pearl Latteier");
-
-    const resumeInput = screen.getByPlaceholderText(/paste your resume here/i);
-    await user.type(resumeInput, "Experienced software leader.");
-
-    const submitButton = screen.getByRole("button", { name: /Save Profile/i });
-    await user.click(submitButton);
-
-    await waitFor(() => {
-      expect(mockSupabase.upsert).toHaveBeenCalled();
-      expect(mockPush).toHaveBeenCalledWith("/tracker");
-      expect(mockRefresh).not.toHaveBeenCalled();
-    });
+    render(<ProfileForm initialProfile={null} userEmail="test@example.com" />);
+    await user.type(screen.getByPlaceholderText(/e\.g\. Jane Doe/i), "Pearl Latteier");
+    await user.type(screen.getByPlaceholderText(/paste your resume here/i), "Experienced software leader.");
+    await user.click(screen.getByRole("button", { name: /Save Profile/i }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/tracker"));
+    expect(dataRequest).toHaveBeenCalledWith({ action: "profile.save", data: {
+      full_name: "Pearl Latteier", email: "test@example.com", resume: "Experienced software leader.",
+    } });
   });
 
-  it("goes to the tracker when no profile row exists yet", async () => {
+  it("shows an error returned by the Neon data request", async () => {
+    vi.mocked(dataRequest).mockRejectedValueOnce(new Error("Database connection failed"));
     const user = userEvent.setup();
-    render(<ProfileForm {...defaultProps} initialProfile={null} />);
-
-    const nameInput = screen.getByPlaceholderText(/e\.g\. Jane Doe/i);
-    await user.type(nameInput, "Pearl Latteier");
-
-    const submitButton = screen.getByRole("button", { name: /Save Profile/i });
-    await user.click(submitButton);
-
-    await waitFor(() => {
-      expect(mockSupabase.upsert).toHaveBeenCalled();
-      expect(mockPush).toHaveBeenCalledWith("/tracker");
-      expect(mockRefresh).not.toHaveBeenCalled();
-    });
-  });
-
-  it("displays an error message if Supabase upsert fails", async () => {
-    mockSupabase.upsert.mockResolvedValueOnce({
-      error: new Error("Database connection failed"),
-    });
-
-    const user = userEvent.setup();
-    render(<ProfileForm {...defaultProps} />);
-
-    const submitButton = screen.getByRole("button", { name: /Save Profile/i });
-    await user.click(submitButton);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Database connection failed"),
-      ).toBeInTheDocument();
-    });
+    render(<ProfileForm initialProfile={profile} userEmail="test@example.com" />);
+    await user.click(screen.getByRole("button", { name: /Save Profile/i }));
+    expect(await screen.findByText("Database connection failed")).toBeInTheDocument();
   });
 
   it("has no detectable accessibility violations", async () => {
-    const { container } = render(<ProfileForm {...defaultProps} />);
-
-    const results = await axe.run(container);
-
-    expect(results.violations).toEqual([]);
+    const { container } = render(<ProfileForm initialProfile={profile} userEmail="test@example.com" />);
+    expect((await axe.run(container)).violations).toEqual([]);
   });
 });

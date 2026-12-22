@@ -1,16 +1,13 @@
 import Link from "next/link";
-import { requireUser } from "@/lib/supabase/auth";
+import { requireUser } from "@/lib/neon/require-user";
+import { sql } from "@/lib/neon/db";
 import { Job } from "@/types/database";
 import JobTrackerRow from "@/components/job-tracker-row";
 import { Button } from "@/components/ui/button";
 
 export default async function TrackerPage() {
-  const { supabase, user } = await requireUser();
-  const { data: jobSummaries, error } = await supabase
-    .from("jobs")
-    .select("*")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false });
+  const { user } = await requireUser();
+  const jobSummaries = await sql`select * from jobs where user_id = ${user.id} order by created_at desc`;
 
   return (
     <div>
@@ -22,14 +19,13 @@ export default async function TrackerPage() {
           Add New Job
         </Button>
       </div>
-      {error && <p>Error loading job summaries: {error.message}</p>}
       {jobSummaries?.length === 0 && (
         <p className="text-sm text-muted-foreground">
           No jobs yet. Add one to start tracking and evaluating it.
         </p>
       )}
       <ul>
-        {jobSummaries?.map((job: Job) => (
+      {(jobSummaries as unknown as Job[]).map((job: Job) => (
           <JobTrackerRow key={job.id} job={job} />
         ))}
       </ul>

@@ -7,15 +7,11 @@ Claude-generated fit evaluation (match score + technical/domain/scope
 breakdown, ATS keyword scan, strengths/gaps, positioning advice). Users can also
 track application details and conversations/interviews.
 
-- **Auth & storage**: Supabase (email/password auth via `lib/supabase/`,
-  `proxy.ts` middleware refreshes the session). `supabase/schema.sql`
-  creates the full current schema from scratch (idempotent; it's what the
-  README tells people to run). `supabase/migrations/` holds the incremental
-  changes applied by hand to the live project; the base `create table`s
-  were never recorded there. **Any schema change needs a new migration AND
-  the same change in `schema.sql` AND `types/database.ts`**;
-  `supabase/schema.test.ts` fails if `schema.sql`'s columns drift from the
-  types (via the `test/fixtures.ts` row factories).
+- **Auth & storage**: Neon Postgres and Neon Managed Better Auth. Server
+  database access is in `lib/neon/db.ts`; session helpers are in
+  `lib/neon/require-user.ts`; `proxy.ts` refreshes and protects sessions.
+  `neon/schema.sql` is the schema for a fresh database. Keep it in sync with
+  `types/database.ts` when changing stored columns.
 - **Evaluation flow**: evaluation happens only on a job's Evaluation tab
   (`/tracker/[job_id]/evaluation`, `components/job-evaluation-panel.tsx`), via
   `app/api/jobs/[id]/evaluate/route.ts`. It evaluates the job's saved
@@ -43,5 +39,4 @@ track application details and conversations/interviews.
   Likely groundwork for the planned cover-letter generator.
 - Requires an Anthropic API key (`ANTHROPIC_API_KEY`) to do anything useful
   — the evaluator is the core feature and it's Claude-powered.
-- See `README.md` for setup/env vars and the roadmap (application tracking,
-  RAG cover-letter generator).
+- See `README.md` for setup/env vars.
