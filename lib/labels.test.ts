@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   INTERACTION_KIND_LABELS,
@@ -9,15 +9,9 @@ import {
   labelOptions,
 } from "./labels";
 
-// The latest `check (<column> in (...))` for a column across the migrations,
-// applied in filename order — i.e. the values the database currently allows.
+// Values from the current fresh Neon schema, i.e. what the database allows.
 function allowedValues(column: string): string[] {
-  const dir = join(process.cwd(), "supabase/migrations");
-  const sql = readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()
-    .map((f) => readFileSync(join(dir, f), "utf8"))
-    .join("\n");
+  const sql = readFileSync(join(process.cwd(), "neon/schema.sql"), "utf8");
   const matches = [
     ...sql.matchAll(new RegExp(`check \\(${column} in \\(([^)]*)\\)`, "g")),
   ];

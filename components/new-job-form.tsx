@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { dataRequest } from "@/lib/neon/client-data";
 import { Button } from "@/components/ui/button";
 
 const labelClass =
@@ -12,9 +12,8 @@ const inputClass =
 
 // Just enough to create the row; everything else is edited on the job's
 // tracker page, where this form sends the user once the job exists.
-export default function NewJobForm({ userId }: { userId: string }) {
+export default function NewJobForm(_props: { userId?: string } = {}) {
   const router = useRouter();
-  const supabase = createClient();
 
   const [roleTitle, setRoleTitle] = useState("");
   const [companyName, setCompanyName] = useState("");
@@ -33,19 +32,12 @@ export default function NewJobForm({ userId }: { userId: string }) {
     setIsSubmitting(true);
 
     try {
-      const { data, error } = await supabase
-        .from("jobs")
-        .insert({
-          user_id: userId,
+      const data = await dataRequest<{ id: string }>({ action: "job.create", data: {
           role_title: roleTitle.trim(),
           company_name: companyName.trim(),
           job_url: jobUrl.trim() || null,
           raw_description: description.trim() ? description : null,
-        })
-        .select("id")
-        .single();
-
-      if (error) throw error;
+        } });
 
       router.push(`/tracker/${data.id}`);
     } catch (err: unknown) {

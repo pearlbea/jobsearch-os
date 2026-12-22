@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/neon/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -11,10 +11,9 @@ interface SignOutButtonProps {
 
 export function SignOutButton({ className }: SignOutButtonProps = {}) {
   const router = useRouter();
-  const supabase = createClient();
 
   const handleSignOut = async () => {
-    const { error } = await supabase.auth.signOut();
+    const { error } = await authClient.signOut();
     if (error) {
       console.error("Sign out failed:", error);
       return;

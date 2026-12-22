@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { dataRequest } from "@/lib/neon/client-data";
 import { statusTransitionAfterInteraction } from "@/lib/status-after-interaction";
 import {
   ApplicationStatus,
@@ -216,16 +216,13 @@ function InteractionForm({
 
 export default function JobInteractions({
   jobId,
-  userId,
   jobStatus,
   initialInteractions,
 }: {
   jobId: string;
-  userId: string;
   jobStatus: ApplicationStatus | null;
   initialInteractions: Interaction[];
 }) {
-  const supabase = createClient();
   const router = useRouter();
   const [status, setStatus] = useState(jobStatus);
   const [statusNotice, setStatusNotice] = useState<{
@@ -267,15 +264,10 @@ export default function JobInteractions({
       // an earlier save still in flight). A stale write then matches no row
       // instead of overwriting or downgrading the newer status. select() so
       // a no-match is reported rather than silently succeeding.
-      const { data, error } = await supabase
-        .from("jobs")
-        .update({ status: transition.to })
-        .eq("id", jobId)
-        .eq("user_id", userId)
-        .in("status", [...transition.from])
-        .select("id")
-        .maybeSingle();
-      if (error) throw error;
+      const data = await dataRequest<{ id: string } | null>({
+        action: "job.transition", id: jobId,
+        data: { to: transition.to, from: [...transition.from] },
+      });
       if (!data) {
         setStatusNotice({
           type: "error",
@@ -300,17 +292,9 @@ export default function JobInteractions({
   };
 
   const handleCreate = async (payload: Partial<Interaction>) => {
-    const { data, error } = await supabase
-      .from("interactions")
-      .insert({
-        ...payload,
-        kind: payload.kind!,
-        job_id: jobId,
-        user_id: userId,
-      })
-      .select("*")
-      .single();
-    if (error) throw error;
+    const data = await dataRequest<Interaction>({
+      action: "interaction.create", jobId, data: { ...payload, kind: payload.kind! },
+    });
     setInteractions((prev) => sortInteractions([...prev, data]));
     closeForm(NEW_FORM);
     await advanceStatus(data);
@@ -318,14 +302,7 @@ export default function JobInteractions({
 
   const handleUpdate = async (id: string, payload: Partial<Interaction>) => {
     const previous = interactions.find((i) => i.id === id);
-    const { data, error } = await supabase
-      .from("interactions")
-      .update({ ...payload, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .eq("user_id", userId)
-      .select("*")
-      .single();
-    if (error) throw error;
+    const data = await dataRequest<Interaction>({ action: "interaction.update", id, data: payload });
     if (!data) throw new Error("Interaction not found.");
     setInteractions((prev) =>
       sortInteractions(prev.map((i) => (i.id === id ? data : i))),
@@ -341,14 +318,11 @@ export default function JobInteractions({
   const handleDelete = async (id: string) => {
     if (!window.confirm("Delete this interaction?")) return;
     setDeleteError(null);
-    const { error } = await supabase
-      .from("interactions")
-      .delete()
-      .eq("id", id)
-      .eq("user_id", userId);
-    if (error) {
+    try {
+      await dataRequest({ action: "interaction.delete", id });
+    } catch (error) {
       console.error("Interaction delete error:", error);
-      setDeleteError(error.message || "Failed to delete interaction.");
+      setDeleteError(error instanceof Error ? error.message : "Failed to delete interaction.");
       return;
     }
     setInteractions((prev) => prev.filter((i) => i.id !== id));

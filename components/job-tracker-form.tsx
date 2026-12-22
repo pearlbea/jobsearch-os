@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { dataRequest } from "@/lib/neon/client-data";
 import { ApplicationStatus, Job, WorkMode } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { labelOptions, STATUS_LABELS, WORK_MODE_LABELS } from "@/lib/labels";
@@ -96,7 +96,6 @@ const inputClass =
 
 export default function JobTrackerForm({ job }: { job: Job }) {
   const router = useRouter();
-  const supabase = createClient();
 
   const [values, setValues] = useState<FormValues>(() => toFormValues(job));
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -130,15 +129,7 @@ export default function JobTrackerForm({ job }: { job: Job }) {
     setMessage(null);
 
     try {
-      const { data, error } = await supabase
-        .from("jobs")
-        .update(toPayload(values))
-        .eq("id", job.id)
-        .eq("user_id", job.user_id)
-        .select("id")
-        .single();
-
-      if (error) throw error;
+      const data = await dataRequest<{ id: string }>({ action: "job.update", id: job.id, data: toPayload(values) });
       if (!data) throw new Error("Job not found.");
 
       setMessage({ type: "success", text: "Job updated successfully!" });

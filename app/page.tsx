@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { auth } from "@/lib/neon/auth";
+import { sql } from "@/lib/neon/db";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/logo";
 import { bandStyles, getScoreBand } from "@/lib/score-band";
@@ -15,28 +16,10 @@ const PREVIEW_BARS = [
 const PREVIEW_OVERALL = bandStyles[getScoreBand(37)];
 
 export default async function Home() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  const loggedIn = user && !authError ? user : null;
-
-  const { data: profile, error: profileError } = loggedIn
-    ? await supabase.from("profiles").select("*").eq("id", loggedIn.id).single()
-    : { data: null, error: null };
-
-  // PGRST116 just means "no profile row yet" (expected pre-onboarding);
-  // any other error is unexpected and shouldn't be silently treated as that.
-  if (loggedIn && profileError && profileError.code !== "PGRST116") {
-    return (
-      <div className="min-h-screen flex items-center justify-center px-6 py-12 text-center">
-        <p className="text-muted-foreground">
-          Something went wrong loading your profile. Please refresh the page.
-        </p>
-      </div>
-    );
-  }
+  const { data: session } = await auth.getSession();
+  const loggedIn = session?.user ?? null;
+  const profiles = loggedIn ? await sql`select * from profiles where id = ${loggedIn.id} limit 1` : [];
+  const profile = profiles[0] ?? null;
 
   if (!loggedIn || !profile) {
     return (

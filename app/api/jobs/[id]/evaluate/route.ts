@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { NoOutputGeneratedError } from "ai";
-import { createClient } from "@/lib/supabase/server";
+import { auth } from "@/lib/neon/auth";
+import { sql } from "@/lib/neon/db";
 import {
   MAX_EVALUATIONS_PER_USER,
   cleanJobDescription,
@@ -26,23 +27,15 @@ export async function POST(
   try {
     const { id } = await props.params;
 
-    const supabase = await createClient();
-
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { data: session, error: authError } = await auth.getSession();
+    const user = session?.user;
     if (authError || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // 1. Fetch the job scoped to this user (also gives us raw_description)
-    const { data: job } = await supabase
-      .from("jobs")
-      .select("*")
-      .eq("id", id)
-      .eq("user_id", user.id)
-      .single();
+    const jobs = await sql`select * from jobs where id = ${id} and user_id = ${user.id} limit 1`;
+    const job = jobs[0] as import("@/types/database").Job | undefined;
 
     if (!job) {
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
@@ -58,13 +51,8 @@ export async function POST(
 
     // 2. Fetch compact profile fields only. The row only exists once the user
     // has saved a profile, so a missing one just means no profile resume.
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("full_name, resume")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    if (profileError) throw profileError;
+    const profiles = await sql`select full_name, resume from profiles where id = ${user.id} limit 1`;
+    const profile = profiles[0] as { full_name: string | null; resume: string | null } | undefined;
 
     // A resume tailored to this job wins over the profile's default one.
     const resumeUsed = job.tailored_resume?.trim()
@@ -84,23 +72,14 @@ export async function POST(
     // 3. Check the per-user evaluation cap before spending any tokens. This is
     // only a fast path: two concurrent requests can both pass it. The real
     // enforcement is the evaluations_enforce_limit trigger (see
-    // supabase/schema.sql), which refuses the insert in step 6.
-    const { count: evaluationCount, error: countError } = await supabase
-      .from("evaluations")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id);
-
-    if (countError) throw countError;
-
-    if ((evaluationCount ?? 0) >= MAX_EVALUATIONS_PER_USER) {
+    // neon/schema.sql), which refuses the insert in step 6.
+    const counts = await sql`select count(*)::int as count from evaluations where user_id = ${user.id}`;
+    if ((counts[0]?.count ?? 0) >= MAX_EVALUATIONS_PER_USER) {
       return limitReachedResponse();
     }
 
     // 4. Fetch story metadata only (omit full story_text to save input tokens)
-    const { data: stories } = await supabase
-      .from("stories")
-      .select("title, company, competencies")
-      .eq("user_id", user.id);
+    const stories = await sql`select title, company, competencies from stories where user_id = ${user.id}`;
 
     // 5. Re-run against the job's stored posting text and the current profile
     const cleanedDescription = cleanJobDescription(job.raw_description);
@@ -121,7 +100,7 @@ export async function POST(
       droppedTalkingPoints,
     } = await runEvaluation({
       profile: { full_name: profile?.full_name ?? null, resume: resumeUsed },
-      stories,
+      stories: stories as unknown as Parameters<typeof runEvaluation>[0]["stories"],
       cleanedDescription,
     });
 
@@ -133,24 +112,18 @@ export async function POST(
     }
 
     // 6. Save the new evaluation row
-    const { data: savedEvaluation, error: evalInsertError } = await supabase
-      .from("evaluations")
-      .insert({
-        job_id: job.id,
-        user_id: user.id,
-        match_score: evalResult.score,
-        evaluation_summary: fullEvaluationSummary,
-        resume_snapshot: resumeUsed,
-      })
-      .select()
-      .single();
+    let savedEvaluation: Record<string, unknown>;
+    try {
+      const inserted = await sql`insert into evaluations (job_id, user_id, match_score, evaluation_summary, resume_snapshot)
+        values (${job.id}, ${user.id}, ${evalResult.score}, ${JSON.stringify(fullEvaluationSummary)}::jsonb, ${resumeUsed}) returning *`;
+      savedEvaluation = inserted[0] as Record<string, unknown>;
+    } catch (evalInsertError) {
+      if ((evalInsertError as { code?: string })?.code === EVALUATION_LIMIT_SQLSTATE) return limitReachedResponse();
+      throw evalInsertError;
+    }
 
     // The limit trigger's error: another request got the last slot while
     // this one was evaluating.
-    if (evalInsertError?.code === EVALUATION_LIMIT_SQLSTATE) {
-      return limitReachedResponse();
-    }
-    if (evalInsertError) throw evalInsertError;
 
     // 7. Refresh the job's denormalized snapshot from the evaluations table's
     // own latest row (by created_at) rather than this request's own result.
@@ -158,29 +131,12 @@ export async function POST(
     // can land in either order — reading "latest" back out here means
     // whichever update runs last still writes a snapshot consistent with the
     // newest evaluation row, instead of last-write-wins on stale data.
-    const { data: latestEvaluation, error: latestEvalError } = await supabase
-      .from("evaluations")
-      .select("match_score, evaluation_summary")
-      .eq("job_id", job.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .single();
-
-    if (latestEvalError) throw latestEvalError;
-
-    const { data: updatedJob, error: updateError } = await supabase
-      .from("jobs")
-      .update({
-        match_score: latestEvaluation.match_score,
-        evaluation_summary: latestEvaluation.evaluation_summary,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", job.id)
-      .eq("user_id", user.id)
-      .select()
-      .single();
-
-    if (updateError) throw updateError;
+    const latestEvaluations = await sql`select match_score, evaluation_summary from evaluations where job_id = ${job.id} order by created_at desc limit 1`;
+    const latestEvaluation = latestEvaluations[0];
+    const updatedJobs = await sql`update jobs set match_score = ${latestEvaluation.match_score},
+      evaluation_summary = ${JSON.stringify(latestEvaluation.evaluation_summary)}::jsonb, updated_at = now()
+      where id = ${job.id} and user_id = ${user.id} returning *`;
+    const updatedJob = updatedJobs[0];
 
     return NextResponse.json({
       success: true,

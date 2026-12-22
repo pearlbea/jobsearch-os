@@ -1,51 +1,30 @@
-import { describe, it, expect, beforeEach, vi, type Mock } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { SignOutButton } from "./sign-out-button";
-import { createClient } from "@/lib/supabase/client";
-import { createMockSupabaseClient, type MockSupabaseClient } from "@/test/supabase-mock";
+import { authClient } from "@/lib/neon/client";
 
 const mockPush = vi.fn();
 const mockRefresh = vi.fn();
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: mockPush,
-    refresh: mockRefresh,
-  }),
-}));
-
-vi.mock("@/lib/supabase/client", () => ({
-  createClient: vi.fn(),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush, refresh: mockRefresh }) }));
+vi.mock("@/lib/neon/client", () => ({ authClient: { signOut: vi.fn() } }));
 
 describe("SignOutButton", () => {
-  let mockSupabase: MockSupabaseClient;
-
   beforeEach(() => {
     vi.clearAllMocks();
-
-    mockSupabase = createMockSupabaseClient();
-
-    (createClient as Mock).mockReturnValue(mockSupabase);
+    vi.mocked(authClient.signOut).mockResolvedValue({ data: null, error: null });
   });
 
-  it("signs the user out and redirects to /login on click", async () => {
-    const user = userEvent.setup();
-    render(<SignOutButton />);
-
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
-
-    expect(mockSupabase.auth.signOut).toHaveBeenCalled();
+  it("signs out through Neon Auth and redirects to login", async () => {
+    await userEvent.setup().click(render(<SignOutButton />).getByRole("button", { name: "Sign out" }));
+    expect(authClient.signOut).toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith("/login");
     expect(mockRefresh).toHaveBeenCalled();
   });
 
   it("has no detectable accessibility violations", async () => {
     const { container } = render(<SignOutButton />);
-
-    const results = await axe.run(container);
-
-    expect(results.violations).toEqual([]);
+    expect((await axe.run(container)).violations).toEqual([]);
   });
 });

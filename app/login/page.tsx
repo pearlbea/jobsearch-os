@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/neon/client";
 import { Button } from "@/components/ui/button";
 
 export default function LoginPage() {
@@ -16,7 +16,6 @@ export default function LoginPage() {
 
 function LoginForm() {
   const router = useRouter();
-  const supabase = createClient();
 
   const modeParam = useSearchParams().get("mode");
   const [mode, setMode] = useState<"sign-in" | "sign-up">(
@@ -38,7 +37,7 @@ function LoginForm() {
 
     try {
       if (mode === "sign-in") {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { error } = await authClient.signIn.email({
           email,
           password,
         });
@@ -46,16 +45,14 @@ function LoginForm() {
         router.push("/");
         router.refresh();
       } else {
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error } = await authClient.signUp.email({
           email,
           password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
-          },
+          name: email.split("@")[0],
         });
         if (error) throw error;
 
-        if (data.session) {
+        if (data?.token) {
           router.push("/");
           router.refresh();
         } else {

@@ -42,7 +42,7 @@ Tabs are routes, not client state, so each is linkable, the back button works, a
 - **`components/job-tabs.tsx`**: client component. Two `Link`s inside `<nav aria-label="Job sections">`, the active one marked `aria-current="page"` from `usePathname()`. These are navigation links, so no `role="tablist"`. Same `max-w-3xl mx-auto` width as the cards.
 - **Tracking page**: drops the evaluations and profile queries and no longer renders `JobEvaluationPanel`.
 - **Evaluation page** (`evaluation/page.tsx`): new server component. Shows the role title and company as a heading, since the form that names the job is on the other tab.
-- **Shared loader**: both pages need "load this user's job or 404" with the same `NOT_FOUND_CODES` handling. Extract it (e.g. `lib/supabase/load-job.ts`).
+- **Shared loader**: both pages need "load this user's job or 404". Extract it (see `lib/neon/load-job.ts`).
 - **Job description stays on the Tracking tab**, inside `JobTrackerForm`. The evaluation panel's empty state says to add a description "in the details above"; change it to a link to the Tracking tab.
 - **Tracker list rows** keep linking to the Tracking tab, and gain a fit badge that links to the Evaluation tab. The row shows no evaluation result today, so this is new:
   - In `components/job-tracker-row.tsx`, add a second `Link` to `/tracker/[job_id]/evaluation`, placed between the existing row link and the Delete button. It is a sibling of the row link, not nested inside it.
